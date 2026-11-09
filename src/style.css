@@ -152,6 +152,21 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg);
 #panel .phead h2 { margin-right: 0; }
 #panel .pthumb { flex: none; width: 56px; height: 56px; padding: 0; border: 2px solid var(--card-stroke); border-radius: 50%;
   overflow: hidden; cursor: zoom-in; background: var(--fill); }
+/* "More relatives": a menu button with a checkbox list that unfolds in place (no popover: the panel scrolls) */
+#panel .kin { margin-top: 18px; }
+#panel .kinBtn { height: 32px; padding: 0 10px 0 12px; font-size: 13px; background: var(--card); border: 1px solid var(--card-stroke); }
+#panel .kinBtn .chev { color: var(--muted); font-size: 11px; transition: transform .2s; }
+#panel .kinBtn[aria-expanded="true"] .chev { transform: rotate(180deg); }
+#panel .kinBtn .kinN { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: inline-grid; place-items: center;
+  background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#panel .kinMenu { display: grid; margin-top: 6px; padding: 4px; border-radius: var(--radius); background: var(--card);
+  border: 1px solid var(--card-stroke); box-shadow: var(--shadow); }
+#panel .kinMenu label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; border-radius: 8px; font-size: 14px; cursor: pointer; }
+#panel .kinMenu label:hover { background: var(--fill); }
+#panel .kinMenu input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+#panel .kinMenu span { flex: 1; }
+#panel .kinMenu small { color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (pointer: coarse), (max-width: 700px) { #panel .kinMenu label { min-height: 44px; } }
 #panel .docs { margin: 18px 0 4px; padding-top: 12px; border-top: 1px solid var(--card-stroke); }
 #panel .docs .docsBtn { height: 32px; padding: 0 12px; font-size: 13px; background: var(--card); border: 1px solid var(--card-stroke); }
 #panel .docs ul { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }

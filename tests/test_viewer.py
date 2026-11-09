@@ -52,3 +52,16 @@ def test_texts_used_in_the_page_exist():
     used |= {k for spec in re.findall(r'data-i18n-attr="([^"]+)"', html) for k in re.findall(r":(\w+)", spec)}
     missing = used - text_keys()["de"]
     assert not missing, f"labels without a text: {sorted(missing)}"
+
+
+def test_more_relatives_labels_and_storage():
+    """'More relatives' categories: every label in both languages, numbered ones carry their degree."""
+    keys, js = text_keys(), (SRC / "i18n.js").read_text(encoding="utf-8")
+    kin = {"kinMore", "kinMoreHelp", "kinGrandparents", "kinGrandchildren", "kinAunts", "kinAuntsN", "kinCousins",
+           "kinCousinsN", "kinNieces", "kinNiecesN", "kinHalfSibs", "kinParentsInLaw", "kinSibsInLaw"}
+    assert kin <= keys["de"] and kin <= keys["en"]
+    for k in ("kinAuntsN", "kinCousinsN", "kinNiecesN"):
+        de, en = (re.search(rf'\b{k}: "([^"]*)"', js[js.index(f"  {l}: {{"):]).group(1) for l in ("de", "en"))
+        assert "{n}" in de and ("{ord}" in en or "{Ord}" in en), k
+    html = (SRC / "index.html").read_text(encoding="utf-8")
+    assert 'STORE + "-kin"' in html                     # the chosen categories persist under the site's prefix

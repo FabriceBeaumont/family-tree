@@ -726,14 +726,12 @@ function startViewer(data) {
       while (q.length) { const x = q.shift(); for (const p of parentsOf(x)) if (!d.has(p)) { d.set(p, d.get(x) + 1); q.push(p); } }
       return d;
     }
-    let relCache = { key: "", map: new Map() };
-    function relationsFor(ego) {
-      const key = ego + "|" + lang;
-      if (relCache.key === key) return relCache.map;
-      const K = KIN[lang], out = new Map(), blood = new Map();
-      const put = (id, label, links) => out.set(id, `${label} (${links})`);   // links = parent/child/partner steps
-      const up = ancestorDepths(ego), egoParents = new Set(parentsOf(ego));
-      for (const id of people.keys()) {                // blood relatives
+    // Blood relatives of ego: id -> { a, b, half } (language-free, so the panel and the 👪 labels share it)
+    let bloodCache = { ego: null, map: new Map() };
+    function bloodKin(ego) {
+      if (bloodCache.ego === ego) return bloodCache.map;
+      const blood = new Map(), up = ancestorDepths(ego), egoParents = new Set(parentsOf(ego));
+      for (const id of people.keys()) {
         if (id === ego) continue;
         let best = null;
         for (const [anc, b] of ancestorDepths(id)) {
@@ -741,10 +739,19 @@ function startViewer(data) {
           if (a !== undefined && (!best || a + b < best.a + best.b)) best = { a, b };
         }
         if (!best) continue;
-        const half = best.a === 1 && best.b === 1 && parentsOf(id).filter(p => egoParents.has(p)).length === 1;
+        best.half = best.a === 1 && best.b === 1 && parentsOf(id).filter(p => egoParents.has(p)).length === 1;
         blood.set(id, best);
-        put(id, K.name(best.a, best.b, people.get(id).sex, half), best.a + best.b);
       }
+      bloodCache = { ego, map: blood };
+      return blood;
+    }
+    let relCache = { key: "", map: new Map() };
+    function relationsFor(ego) {
+      const key = ego + "|" + lang;
+      if (relCache.key === key) return relCache.map;
+      const K = KIN[lang], out = new Map(), blood = bloodKin(ego);
+      const put = (id, label, links) => out.set(id, `${label} (${links})`);   // links = parent/child/partner steps
+      for (const [id, { a, b, half }] of blood) put(id, K.name(a, b, people.get(id).sex, half), a + b);
       const S = (arr, id) => K.pick(people.get(id).sex, ...arr);
       for (const { id, fam } of spousesOf(ego)) put(id, K.spouse(people.get(id).sex, fam.unmarried), 1);
       for (const [x, { a, b }] of blood) {             // partners of blood relatives
@@ -1031,13 +1038,61 @@ function startViewer(data) {
 
     // ---------- detail panel ----------
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-    const chip = id => { const p = people.get(id); const l = lifeSpan(p);
-      return `<button class="chip ${p.sex}" data-id="${id}">${esc(fullName(p))}${l ? ` <small>${esc(l)}</small>` : ""}</button>`; };
-    const chipList = (title, ids) => ids.length ? `<h3>${title}</h3><div class="chips">${ids.map(chip).join("")}</div>` : "";
+    const chip = (id, tip) => { const p = people.get(id); const l = lifeSpan(p);
+      return `<button class="chip ${p.sex}" data-id="${id}"${tip ? ` title="${esc(tip)}"` : ""}>${esc(fullName(p))}${l ? ` <small>${esc(l)}</small>` : ""}</button>`; };
+    const chipList = (title, ids, tip) => ids.length ? `<h3>${title}</h3><div class="chips">${ids.map(id => chip(id, tip && tip(id))).join("")}</div>` : "";
+
+    // ---------- "More relatives": extra kinship lists in the panel, several at once ----------
+    // Built from the same (a, b) as the 👪 labels (a = steps up from ego to the nearest common ancestor,
+    // b = steps down to the relative): b = 0 ancestors, a = 0 descendants, a = b cousins of degree a - 1,
+    // a > b aunts/uncles of degree b, a < b nieces/nephews of degree a. So "removed" cousins land where
+    // the German labels put them (first cousin once removed = Onkel 2. Grades / Neffe 2. Grades) and a
+    // cousin degree means the same generation only. Keys ("cous3") are the same for every person, so a
+    // choice like "3rd + 4th cousins" carries over to the next selection and the next visit.
+    const KIN_KEY = STORE + "-kin";
+    let kinOn = new Set(), kinOpen = false, kinFor = null;
+    try { kinOn = new Set(JSON.parse(localStorage.getItem(KIN_KEY)) || []); } catch {}
+    const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+    const nth = (key, n) => t(key).replace("{n}", n).replace("{ord}", KIN.en.ord(n)).replace("{Ord}", cap(KIN.en.ord(n)));
+    const byAge = (x, y) => (people.get(x).by || 1e4) - (people.get(y).by || 1e4) || fullName(people.get(x)).localeCompare(fullName(people.get(y)));
+    function kinGroups(ego) {                        // [{ key, label, ids }], near to far, only non-empty ones
+      const K = KIN[lang], g = new Map(), blood = bloodKin(ego), me = people.get(ego);
+      const add = (key, rank, label, id) => { if (!g.has(key)) g.set(key, { key, rank, label, ids: [] }); g.get(key).ids.push(id); };
+      const gen = (n, base) => cap(lang === "de" ? K.ur(n, base) : K.great(n, base));   // Urgroßeltern / great-grandparents
+      for (const [id, { a, b, half }] of blood) {
+        if (b === 0 && a >= 2) add("anc" + a, [0, a], gen(a - 2, t("kinGrandparents")), id);
+        else if (a > b && b >= 1) add("aunt" + b, [1, b], b === 1 ? t("kinAunts") : nth("kinAuntsN", b), id);
+        else if (a === b && a >= 2) add("cous" + (a - 1), [2, a], a === 2 ? t("kinCousins") : nth("kinCousinsN", a - 1), id);
+        else if (b > a && a >= 1) add("niece" + a, [3, a], a === 1 ? t("kinNieces") : nth("kinNiecesN", a), id);
+        else if (a === 0 && b >= 2) add("desc" + b, [4, b], gen(b - 2, t("kinGrandchildren")), id);
+        // with one parent unknown the "Geschwister" list already shows them
+        else if (half && people.get(id).parentFam !== me.parentFam) add("half", [5, 0], t("kinHalfSibs"), id);
+      }
+      const inLaw = (key, rank, label, id) => { if (id && id !== ego && !blood.has(id) && !(g.get(key) || { ids: [] }).ids.includes(id)) add(key, [6, rank], label, id); };
+      for (const { id: sp } of spousesOf(ego)) {
+        for (const x of parentsOf(sp)) inLaw("parInLaw", 0, t("kinParentsInLaw"), x);
+        const pf = people.get(sp).parentFam && fams.get(people.get(sp).parentFam);
+        if (pf) for (const c of pf.children) if (c !== sp) inLaw("sibInLaw", 1, t("kinSibsInLaw"), c);
+      }
+      for (const [id, { a, b }] of blood) if (a === 1 && b === 1) for (const { id: sp } of spousesOf(id)) inLaw("sibInLaw", 1, t("kinSibsInLaw"), sp);
+      const out = [...g.values()].sort((x, y) => x.rank[0] - y.rank[0] || x.rank[1] - y.rank[1]);
+      for (const x of out) x.ids.sort(byAge);
+      return out;
+    }
+    function kinBlock(p) {                           // dropdown button + checkbox list + the chosen lists
+      const groups = kinGroups(p.id);
+      if (!groups.length) return "";
+      const on = groups.filter(x => kinOn.has(x.key)), rel = relationsFor(p.id);
+      return `<div class="kin"><button type="button" class="btn kinBtn" data-kin-toggle aria-expanded="${kinOpen}" aria-controls="kinMenu" title="${esc(t("kinMoreHelp"))}">${esc(t("kinMore"))}${on.length ? ` <span class="kinN">${on.length}</span>` : ""}<span class="chev" aria-hidden="true">▾</span></button>
+        ${kinOpen ? `<div class="kinMenu" id="kinMenu" role="group" aria-label="${esc(t("kinMore"))}">${groups.map(x =>
+          `<label><input type="checkbox" data-kin="${x.key}"${kinOn.has(x.key) ? " checked" : ""}><span>${esc(x.label)}</span><small>${x.ids.length}</small></label>`).join("")}</div>` : ""}
+        ${on.map(x => chipList(`${esc(x.label)} (${x.ids.length})`, x.ids, id => rel.get(id))).join("")}</div>`;
+    }
 
     const nameYear = id => { const q = people.get(id); return fullName(q) + (q.by ? ", * " + q.by : ""); };
     let docsOpen = false;                             // documents list at the bottom of the panel
     function showPanel(p) {
+      if (kinFor !== p.id) { kinFor = p.id; kinOpen = false; }   // the checkbox list folds away for a new person
       const rows = [
         ["persTitle", p.title], ["callName", p.callName], ["nick", p.nick],
         ["born", eventText(fmtDate(p.birthDate, p.birthDateQual), fmtPlace(p.birthPlace, p.birthCountry, p.birthAddr, p.birthPlaceQual))],
@@ -1069,6 +1124,7 @@ function startViewer(data) {
         ${spouses ? `<h3>${t("partners")}</h3>${spouses}` : ""}
         ${chipList(t("children"), children)}
         ${chipList(`${t("siblings")} (${siblings.length})`, siblings)}
+        ${kinBlock(p)}
         ${p.docs && p.docs.length ? `<div class="docs"><button type="button" class="btn docsBtn" data-docs aria-expanded="${docsOpen}">📄 ${t("docs")} (${p.docs.length})</button>
           ${docsOpen ? `<ul>${p.docs.map((d, i) => {
             const ext = d.file.split(".").pop().toUpperCase(), text = `<span class="dt"><span>${esc(d.title)}</span>${d.note ? `<small>${esc(d.note)}</small>` : d.src ? "" : `<small>${ext} · ${t("docsOnlyFile")}</small>`}</span>`;
@@ -1086,11 +1142,26 @@ function startViewer(data) {
       }
       const ea = ev.target.closest("[data-edit]");
       if (ea) return editAction(ea.dataset.edit);
+      if (ev.target.closest("[data-kin-toggle]")) {
+        kinOpen = !kinOpen; showPanel(people.get(selected));
+        return document.querySelector("#panelBody [data-kin-toggle]").focus();
+      }
       const b = ev.target.closest("[data-id]"); if (b) select(b.dataset.id, true);
+    });
+    document.getElementById("panelBody").addEventListener("change", ev => {
+      const box = ev.target.closest("[data-kin]");
+      if (!box) return;
+      kinOn[box.checked ? "add" : "delete"](box.dataset.kin);
+      try { localStorage.setItem(KIN_KEY, JSON.stringify([...kinOn])); } catch {}
+      showPanel(people.get(selected));
+      document.querySelector(`#panelBody [data-kin="${box.dataset.kin}"]`).focus();   // keyboard users keep their place
     });
     langListeners.push(() => { applyHighlight(); if (selected) showPanel(people.get(selected)); syncPanel(); });
     document.addEventListener("keydown", ev => {      // Esc folds the panel away; the person stays selected
-      if (ev.key === "Escape" && selected && !panelCollapsed && !document.getElementById("help").open && !document.getElementById("photoBox").open) setCollapsed(true);
+      if (ev.key !== "Escape" || !selected || panelCollapsed || document.getElementById("help").open || document.getElementById("photoBox").open) return;
+      if (!kinOpen) return setCollapsed(true);
+      kinOpen = false; showPanel(people.get(selected));          // first Esc closes the "More relatives" list
+      document.querySelector("#panelBody [data-kin-toggle]")?.focus();
     });
 
     // ---------- ✏️ edit mode: collect changes in this browser, export them for review ----------
