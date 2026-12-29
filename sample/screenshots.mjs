@@ -78,6 +78,12 @@ try {
   await select("Fernweh"); await click("[data-docs]");
   await js(`document.querySelector("#panel .docs").scrollIntoView({ block: "end" });`); await shot(`${p}07_documents`);
   await select("Mustermann"); await click("#btnEdit"); await shot(`${p}08_edit_mode`);
+  await click("#btnEdit");
+  await select("Thomas Wurzel"); await click("[data-kin-toggle]");
+  await js(`for (const k of ["anc2", "aunt1", "cous1"]) { const b = document.querySelector('[data-kin="' + k + '"]');
+      if (b && !b.checked) { b.checked = true; b.dispatchEvent(new Event("change", { bubbles: true })); await new Promise(r => setTimeout(r, 200)); } }
+    document.querySelector("#panel .kin").scrollIntoView({ block: "start" });`);
+  await shot(`${p}10_more_relatives`);
 
   await size(390, 844, true);
   await open("dark");
